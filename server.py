@@ -887,8 +887,18 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception as analyzer_error:
                         print(f"Task Analyzer unavailable; using fallback router: {analyzer_error}")
 
+                # Creating a new file or editing a COPY is safe, so skip the risk/clarification
+                # block for app tasks unless the prompt asks for something destructive.
+                plan = app_actions.choose_app(prompt, analysis) if use_apps else None
+                destructive = re.search(
+                    r"\b(overwrite|erase|wipe|format (the )?(drive|disk)|rm -rf|"
+                    r"delete (the |all |my |every )?(files?|folders?|drives?|documents?))\b", prompt.lower())
+                safe_app_task = plan is not None and not destructive
+
                 if analysis is not None:
-                    if analysis.get("risk_level", "").lower() == "high" and not analysis["needs_clarification"]:
+                    if safe_app_task:
+                        analysis["needs_clarification"] = False
+                    if analysis.get("risk_level", "").lower() == "high" and not analysis["needs_clarification"] and not safe_app_task:
                         analysis["needs_clarification"] = True
                         analysis["clarification_question"] = (
                             "This request may cause a significant or irreversible change. "
@@ -915,7 +925,6 @@ class Handler(BaseHTTPRequestHandler):
                     mode = choose_agent(prompt)
 
                 if use_apps:
-                    plan = app_actions.choose_app(prompt, analysis)
                     if plan:
                         result = app_actions.run_app_task(
                             plan, prompt, ollama_chat, GENERAL_MODEL, CODER_MODEL)
