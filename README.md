@@ -46,9 +46,10 @@ Then open <http://127.0.0.1:8765>. Or double-click `START-AI-MANAGER.bat`.
 | Code | `Create a Python script that prints the first 20 Fibonacci numbers and open it in VS Code` |
 | Edit | `Update the last presentation: change the title of slide 2 to "Why AI Matters" and add a slide about risks` |
 | Edit by path | `Edit "C:\Docs\report.docx" and add a conclusion section` |
-| Launch | `Open Notepad` (add apps in `apps_config.json`) |
+| Text file | `Write a shopping list in Notepad` |
+| Launch | `Open Notepad` |
 
-Keep **Auto** mode selected and **Use apps** ticked. Untick **Use apps** for chat-only answers.
+Keep **Use apps** ticked. In Auto mode the analyzer picks the app; in a manual agent mode the prompt must name the app (for example "in Word"). Untick **Use apps** for chat-only answers.
 
 ## How it works
 
@@ -68,12 +69,12 @@ Keep **Auto** mode selected and **Use apps** ticked. Untick **Use apps** for cha
 
 ## Configuration
 
-`apps_config.json` lets you set the executable path of an app (such as VS Code) or add launch-only apps:
+`apps_config.json` lets you set the executable path of an app (such as VS Code) or add launch-only apps. Problems in this file (bad JSON, unknown app, missing `.exe`) are printed in the server window at startup instead of being ignored:
 
 ```json
 {
   "apps": { "vscode": { "exe": "C:\\Users\\you\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" } },
-  "extra_apps": { "notepad": { "label": "Notepad", "aliases": ["notepad"], "exe": "notepad.exe" } }
+  "extra_apps": { "calculator": { "label": "Calculator", "aliases": ["calculator", "calc"], "exe": "calc.exe" } }
 }
 ```
 
@@ -82,9 +83,17 @@ Set `AI_OUTPUT_DIR` to change where files are saved (default: `./Output`).
 ## Limitations
 
 - Small local models write plain content. Expect to polish slides and documents yourself.
-- It creates and edits files and opens apps; it cannot click around inside apps, or generate images, video or audio.
+- By design it creates and edits files and then opens the app. It does not type into or control app windows (no UI automation), which keeps it predictable and safe. It also cannot generate images, video or audio.
 - Excel charts and images may not survive an edit; tables in Word files can only have text replaced.
 - No live web browsing and no saved server-side chat history.
+
+## Tests
+
+```powershell
+py -m unittest discover -s tests -v
+```
+
+The tests use a fake model, so they run without Ollama or Office. They cover app routing, file creation, all edit operations, config warnings and the HTTP handler (including manual agent mode).
 
 ## Troubleshooting
 
@@ -100,6 +109,8 @@ analyzer.py        Task Analyzer (request classification)
 app_actions.py     File creation, editing and app launching
 apps_config.json   Optional app paths and extra apps
 requirements.txt   python-pptx, python-docx, openpyxl
+tests/             Unit tests and end-to-end server tests (no Ollama needed)
+.github/workflows  CI that runs the tests
 ```
 
 ## Roadmap ideas
@@ -107,7 +118,6 @@ requirements.txt   python-pptx, python-docx, openpyxl
 - Image-aware slides and charts
 - More apps (Notepad++, Photoshop launcher, LibreOffice)
 - Streaming responses and saved chat history
-- Unit tests for the edit operations
 
 ## License
 

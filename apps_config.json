@@ -1,6 +1,6 @@
 {
   "apps": {},
   "extra_apps": {
-    "notepad": { "label": "Notepad", "aliases": ["notepad"], "exe": "notepad.exe" }
+    "calculator": { "label": "Calculator", "aliases": ["calculator", "calc"], "exe": "calc.exe" }
   }
 }

@@ -855,6 +855,20 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def run_app_plan(self, plan, prompt, analysis):
+        """Run an app task (create/edit a file and open ONE app) and send the reply."""
+        result = app_actions.run_app_task(plan, prompt, ollama_chat, GENERAL_MODEL, CODER_MODEL)
+        return self.send_json(200, {
+            "ok": True,
+            "agent": result["app"] + " Agent",
+            "model": result["model"],
+            "answer": result["message"],
+            "reviewed": False,
+            "analysis": analysis,
+            "clarification_required": False,
+            "app_action": {"app": result["app"], "path": result["path"], "opened": result["opened"]}
+        })
+
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/chat":
             return self.send_json(404, {"error": "Endpoint not found"})
@@ -876,6 +890,7 @@ class Handler(BaseHTTPRequestHandler):
 
             if not prompt:
                 return self.send_json(400, {"error": "Please enter a task"})
+            auto_mode = (mode == "auto")
 
             analysis = None
             if mode == "auto":
@@ -924,21 +939,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     mode = choose_agent(prompt)
 
-                if use_apps:
-                    if plan:
-                        result = app_actions.run_app_task(
-                            plan, prompt, ollama_chat, GENERAL_MODEL, CODER_MODEL)
-                        return self.send_json(200, {
-                            "ok": True,
-                            "agent": result["app"] + " Agent",
-                            "model": result["model"],
-                            "answer": result["message"],
-                            "reviewed": False,
-                            "analysis": analysis,
-                            "clarification_required": False,
-                            "app_action": {"app": result["app"], "path": result["path"],
-                                           "opened": result["opened"]}
-                        })
+                if plan:
+                    return self.run_app_plan(plan, prompt, analysis)
+
+            # Manual agent selected: app actions still apply when "Use apps" is ticked
+            # and the prompt clearly names an app (for example "...in Word").
+            if not auto_mode and use_apps and mode in AGENTS and mode != "reviewer":
+                manual_plan = app_actions.choose_app(prompt, {})
+                if manual_plan:
+                    return self.run_app_plan(manual_plan, prompt, None)
 
             if mode not in AGENTS or mode == "reviewer":
                 return self.send_json(400, {"error": "Invalid agent mode"})

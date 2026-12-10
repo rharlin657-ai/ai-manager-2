@@ -49,6 +49,11 @@ APPS = {
         "loose": ["excel", "microsoft excel", "ms excel", "xlsx"],
         "strict": ["excel", "microsoft excel", "ms excel", "xlsx"],
     },
+    "notepad": {
+        "label": "Notepad", "kind": "text", "ext": ".txt",
+        "loose": ["notepad"], "strict": ["notepad"],
+        "exe_candidates": ["notepad"],
+    },
     "vscode": {
         "label": "VS Code", "kind": "code", "ext": ".txt",
         "loose": ["vs code", "vscode", "visual studio code"],
@@ -62,22 +67,71 @@ APPS = {
 }
 
 
-def _load_config():
+CONFIG_WARNINGS = []
+
+
+def _warn(msg):
+    """Record and print a problem with apps_config.json so it is never silent."""
+    CONFIG_WARNINGS.append(msg)
+    print(f"[apps_config.json] WARNING: {msg}")
+
+
+def _exe_exists(exe):
+    exe = os.path.expandvars(str(exe))
+    return os.path.exists(exe) or shutil.which(exe) is not None
+
+
+def _load_config(path=None):
     """Optional apps_config.json: override exe paths or add launch-only apps."""
-    try:
-        cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    path = Path(path) if path else CONFIG_FILE
+    if not path.exists():
         return
-    for key, over in (cfg.get("apps") or {}).items():
-        if key in APPS and isinstance(over, dict) and over.get("exe"):
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        _warn(f"Invalid JSON, file ignored ({e}).")
+        return
+    except OSError as e:
+        _warn(f"Could not read the file ({e}).")
+        return
+    if not isinstance(cfg, dict):
+        _warn("The top level must be a JSON object. File ignored.")
+        return
+
+    apps = cfg.get("apps") or {}
+    if not isinstance(apps, dict):
+        _warn('"apps" must be an object like {"vscode": {"exe": "C:\\\\path\\\\Code.exe"}}.')
+        apps = {}
+    for key, over in apps.items():
+        if key not in APPS:
+            _warn(f'Unknown app "{key}" in "apps". Known apps: {", ".join(APPS)}.')
+        elif not isinstance(over, dict) or not over.get("exe"):
+            _warn(f'"{key}" needs an "exe" path.')
+        elif not _exe_exists(over["exe"]):
+            _warn(f'"{key}": executable not found: {over["exe"]}. Using automatic detection instead.')
+        else:
             APPS[key]["exe"] = str(over["exe"])
-    for key, extra in (cfg.get("extra_apps") or {}).items():
-        if isinstance(extra, dict) and extra.get("exe"):
-            names = [str(a).lower() for a in extra.get("aliases", [key])]
-            APPS[key.lower()] = {
-                "label": extra.get("label", key), "kind": "launch",
-                "loose": names, "strict": names, "exe": str(extra["exe"]),
-            }
+
+    extra = cfg.get("extra_apps") or {}
+    if not isinstance(extra, dict):
+        _warn('"extra_apps" must be an object.')
+        extra = {}
+    for key, spec in extra.items():
+        k = str(key).lower()
+        if not isinstance(spec, dict) or not spec.get("exe"):
+            _warn(f'extra app "{key}" needs an "exe" path.')
+        elif k in APPS:
+            _warn(f'extra app "{key}" conflicts with a built-in app and was ignored.')
+        elif not _exe_exists(spec["exe"]):
+            _warn(f'extra app "{key}": executable not found: {spec["exe"]}. Not registered.')
+        else:
+            names = [str(a).lower() for a in spec.get("aliases", [k])]
+            APPS[k] = {"label": spec.get("label", key), "kind": "launch",
+                       "loose": names, "strict": names, "exe": str(spec["exe"])}
+
+
+def _cfg_hint():
+    return (" (apps_config.json problems: " + "; ".join(CONFIG_WARNINGS) + ")") if CONFIG_WARNINGS else ""
 
 
 _load_config()
@@ -85,6 +139,7 @@ _load_config()
 CREATE_VERBS = r"create|make|build|write|generate|draft|prepare|design|produce|compose|convert|turn|fill|add|put|save|open|launch|start"
 OPEN_VERBS = r"open|launch|start|run"
 CODE_VERBS = r"create|make|build|write|generate|draft|code|program|develop"
+TEXT_VERBS = r"create|make|write|draft|save|generate|compose|put|add|note|list|type"
 
 
 def _find(text, which):
@@ -142,6 +197,8 @@ def choose_app(prompt, analysis):
         return None
     if app["kind"] == "code" and not (task_type == "coding" or re.search(r"\b(" + CODE_VERBS + r")\b", p)):
         app = None  # just open the editor
+    if app is not None and app["kind"] == "text" and not re.search(r"\b(" + TEXT_VERBS + r")\b", p):
+        app = None  # "open notepad" with nothing to write: just launch it
     ignored = [APPS[k]["label"] for k in (explicit[1:] if explicit else []) if k != chosen]
     return {"app": chosen, "explicit": is_explicit, "ignored": ignored,
             "launch_only": app is None}
@@ -195,7 +252,7 @@ def open_in_app(key, path=None):
             if path is not None and hasattr(os, "startfile"):
                 os.startfile(str(path))
                 return True, f"Could not find {app['label']}; opened with the default app instead."
-            return False, (f"Could not find {app['label']}. Set its path in apps_config.json.")
+            return False, (f"Could not find {app['label']}. Set its path in apps_config.json." + _cfg_hint())
         subprocess.Popen([exe] + ([str(path)] if path is not None else []))
         return True, ""
     except Exception as e:  # noqa: BLE001
@@ -889,7 +946,22 @@ def _edit_summary(summary, done, skipped):
 EDITORS = {".pptx": edit_pptx, ".docx": edit_docx, ".xlsx": edit_xlsx}
 
 
-BUILDERS = {"pptx": make_pptx, "docx": make_docx, "xlsx": make_xlsx, "code": make_code}
+def make_text(chat, model, prompt):
+    system = (
+        "You write plain text for a .txt file. Reply with ONLY the text itself: no Markdown, "
+        "no code fences, no introduction. Do not invent facts."
+    )
+    raw = chat(model, system, prompt, temperature=0.4, json_mode=False).strip()
+    raw = re.sub(r"^```[\w]*\n", "", raw)
+    raw = re.sub(r"\n```$", "", raw).strip()
+    if not raw:
+        raise ValueError("The model returned empty text.")
+    path = _new_path(prompt[:30], ".txt")
+    path.write_text(raw + "\n", encoding="utf-8")
+    return path, "Preview:\n\n" + _clip(raw, 800)
+
+
+BUILDERS = {"pptx": make_pptx, "docx": make_docx, "xlsx": make_xlsx, "code": make_code, "text": make_text}
 
 
 # ----------------------------------------------------------------------------
