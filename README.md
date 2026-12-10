@@ -5,6 +5,11 @@
 
 > One sentence in, a real PowerPoint out. 100% local.
 
+[![tests](https://github.com/rharlin657-ai/ai-manager-2/actions/workflows/tests.yml/badge.svg)](https://github.com/rharlin657-ai/ai-manager-2/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+> One sentence in, a real PowerPoint out. 100% local.
+
 A free, fully local AI assistant for Windows that turns a plain-English prompt into a **real PowerPoint, Word, Excel or code file** and opens it in the right app. It runs on your own machine with [Ollama](https://ollama.com), so your prompts and files never leave your PC.
 
 > "Create a PowerPoint about Artificial Intelligence with 8 slides" → a finished `.pptx` opens in PowerPoint.
